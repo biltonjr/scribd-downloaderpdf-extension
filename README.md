@@ -1,0 +1,1 @@
+## Extensión de navegador para descargar los pdfs de scribd directamente
