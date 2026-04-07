@@ -1,0 +1,16 @@
+{
+    "manifest_version" : 3,
+    "name" : "Scribd Dowloader Pdf",
+    "version" : "1.0",
+    "description" : "Descarga los pdfs con un solo click.",
+    "action" : {
+        "default_popup" : "popup.html"
+    },
+    "permissions" : [
+        "activeTab",
+        "scripting"
+    ],
+    "host_permissions" : [
+        "<all_urls>"
+    ]
+}
