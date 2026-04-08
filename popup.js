@@ -1,26 +1,32 @@
 /**
- * popup.js — Controlador del popup de la extensión
- * Gestiona el flujo: Detectar canvases → Previsualizar → Generar PDF
+ * popup.js — Controlador del popup de la extensión Scribd PDF Downloader
+ *
+ * Flujo JSONP (v3.0):
+ *   1. Detectar páginas  → extraer URLs JSONP del script docManager.addPage()
+ *   2. Fetch JSONP        → cargar el HTML de cada página via script tags + callbacks
+ *   3. Parsear HTML       → extraer contenido del JSONP response
+ *   4. jsPDF.html()       → renderizar HTML directamente a PDF (primario)
+ *   5. html2canvas        → capturar como imagen si jsPDF.html() falla (fallback)
  */
 
 // ─── REFERENCIAS DOM ───────────────────────────────────────────────────────────
-const detectBtn    = document.getElementById('detectBtn');
-const downloadBtn  = document.getElementById('downloadBtn');
-const btnText      = document.getElementById('btnText');
-const btnSpinner   = document.getElementById('btnSpinner');
-const statusCard   = document.getElementById('statusCard');
-const statusIcon   = document.getElementById('statusIcon');
-const statusTitle  = document.getElementById('statusTitle');
-const statusMsg    = document.getElementById('statusMsg');
-const canvasList   = document.getElementById('canvasList');
-const canvasItems  = document.getElementById('canvasItems');
-const progressWrap = document.getElementById('progressWrap');
-const progressFill = document.getElementById('progressFill');
+const detectBtn     = document.getElementById('detectBtn');
+const downloadBtn   = document.getElementById('downloadBtn');
+const btnText       = document.getElementById('btnText');
+const btnSpinner    = document.getElementById('btnSpinner');
+const statusCard    = document.getElementById('statusCard');
+const statusIcon    = document.getElementById('statusIcon');
+const statusTitle   = document.getElementById('statusTitle');
+const statusMsg     = document.getElementById('statusMsg');
+const canvasList    = document.getElementById('canvasList');
+const canvasItems   = document.getElementById('canvasItems');
+const progressWrap  = document.getElementById('progressWrap');
+const progressFill  = document.getElementById('progressFill');
 const progressLabel = document.getElementById('progressLabel');
-const progressPct  = document.getElementById('progressPct');
+const progressPct   = document.getElementById('progressPct');
 
 // ─── ESTADO ────────────────────────────────────────────────────────────────────
-let detectedCanvases = [];
+let detectedPages = [];
 
 // ─── UTILIDADES DE UI ──────────────────────────────────────────────────────────
 
@@ -30,11 +36,11 @@ let detectedCanvases = [];
  */
 function setStatus(type, title, msg) {
     const configs = {
-        default:  { icon: '🔍', cls: '' },
-        loading:  { icon: '⏳', cls: '' },
-        success:  { icon: '✅', cls: 'success' },
-        warning:  { icon: '⚠️', cls: 'warning' },
-        error:    { icon: '❌', cls: 'error' },
+        default: { icon: '🔍', cls: '' },
+        loading: { icon: '⏳', cls: '' },
+        success: { icon: '✅', cls: 'success' },
+        warning: { icon: '⚠️', cls: 'warning' },
+        error:   { icon: '❌', cls: 'error' },
     };
 
     const { icon, cls } = configs[type] || configs.default;
@@ -53,7 +59,7 @@ function setLoading(isLoading) {
     } else {
         btnSpinner.style.display = 'none';
         btnText.textContent = '⬇ Descargar PDF';
-        downloadBtn.disabled = detectedCanvases.length === 0;
+        downloadBtn.disabled = detectedPages.length === 0;
         detectBtn.disabled = false;
     }
 }
@@ -62,20 +68,23 @@ function showProgress(visible) {
     progressWrap.className = visible ? 'progress-wrap visible' : 'progress-wrap';
 }
 
-function showCanvasList(canvases) {
-    if (!canvases || canvases.length === 0) {
+function showPageList(pages) {
+    if (!pages || pages.length === 0) {
         canvasList.className = 'canvas-list';
         return;
     }
 
     canvasItems.innerHTML = '';
-    canvases.forEach((c, i) => {
+    pages.forEach((p) => {
         const item = document.createElement('div');
         item.className = 'canvas-item';
+        const blurTag = p.blur
+            ? ' <span style="color:var(--warning);font-size:9px;font-weight:600">(blur)</span>'
+            : '';
         item.innerHTML = `
             <div class="canvas-dot"></div>
-            <span class="canvas-item-label">Página ${i + 1}</span>
-            <span class="canvas-item-size">${c.width} × ${c.height}px</span>
+            <span class="canvas-item-label">Página ${p.pageNum}${blurTag}</span>
+            <span class="canvas-item-size">${p.origWidth} × ${p.origHeight}px</span>
         `;
         canvasItems.appendChild(item);
     });
@@ -91,12 +100,7 @@ async function getActiveTab() {
 }
 
 // ─── INYECCIÓN SEGURA DEL CONTENT SCRIPT ──────────────────────────────────────
-/**
- * Asegura que el content-bridge.js esté inyectado en la pestaña.
- * El content_script del manifest ya lo maneja en páginas normales,
- * pero hacemos inyección explícita por si el usuario abrió la página antes
- * de instalar la extensión.
- */
+
 async function ensureContentScript(tabId) {
     try {
         await chrome.scripting.executeScript({
@@ -105,22 +109,23 @@ async function ensureContentScript(tabId) {
         });
     } catch (e) {
         // Si ya está inyectado, el guard de window.__scribdBridgeLoaded lo evita
-        // Si falla por permisos, lo manejamos más abajo
         console.warn('content-bridge inject:', e.message);
     }
 }
 
-// ─── ACCIONES ─────────────────────────────────────────────────────────────────
+// ─── DETECTAR PÁGINAS ─────────────────────────────────────────────────────────
 
 /**
- * Detecta canvases en la página activa.
+ * Detecta las páginas del documento Scribd en la pestaña activa.
+ * Envía mensaje DETECT_PAGES al content-bridge.js que parsea
+ * el script de docManager.addPage() y extrae las URLs JSONP.
  */
 async function handleDetect() {
-    setStatus('loading', 'Analizando página...', 'Buscando páginas del documento en la pestaña activa.');
+    setStatus('loading', 'Analizando página...', 'Buscando datos del documento Scribd en la pestaña activa.');
     detectBtn.disabled = true;
     downloadBtn.disabled = true;
     canvasList.className = 'canvas-list';
-    detectedCanvases = [];
+    detectedPages = [];
 
     try {
         const tab = await getActiveTab();
@@ -131,7 +136,7 @@ async function handleDetect() {
             return;
         }
 
-        // Verificar que no sea una URL restringida (chrome://, edge://, etc.)
+        // Verificar que no sea una URL restringida
         if (!tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('edge://') || tab.url.startsWith('about:')) {
             setStatus('warning', 'Página restringida', 'Esta extensión no puede acceder a páginas internas del navegador.');
             detectBtn.disabled = false;
@@ -140,23 +145,26 @@ async function handleDetect() {
 
         await ensureContentScript(tab.id);
 
-        const response = await chrome.tabs.sendMessage(tab.id, { action: 'DETECT_CANVASES' });
+        const response = await chrome.tabs.sendMessage(tab.id, { action: 'DETECT_PAGES' });
 
         if (!response || !response.success) {
             throw new Error(response?.error || 'Sin respuesta del content script.');
         }
 
-        detectedCanvases = response.canvases;
+        detectedPages = response.pages;
 
-        if (detectedCanvases.length === 0) {
+        if (detectedPages.length === 0) {
             setStatus('warning', 'Sin páginas detectadas',
-                `Se encontraron ${response.total} canvas en la página, pero ninguno tiene contenido visible. Asegúrate de que el documento esté cargado completamente.`
+                'No se encontraron páginas con JSONP. ¿El documento está completamente cargado?'
             );
         } else {
-            setStatus('success', `${detectedCanvases.length} página(s) detectada(s)`,
-                `Listo para generar el PDF con ${detectedCanvases.length} página(s). Total canvases en página: ${response.total}.`
+            const blurNote = response.blurredCount > 0
+                ? ` (${response.blurredCount} con blur)`
+                : '';
+            setStatus('success', `${detectedPages.length} página(s) detectada(s)`,
+                `Listo para generar el PDF${blurNote}. Se extraerán ${detectedPages.length} páginas via JSONP.`
             );
-            showCanvasList(detectedCanvases);
+            showPageList(detectedPages);
             downloadBtn.disabled = false;
         }
 
@@ -168,91 +176,373 @@ async function handleDetect() {
     }
 }
 
+// ─── GENERACIÓN DE PDF (INYECTADA EN MAIN WORLD) ──────────────────────────────
+
 /**
- * Función que se inyecta en el MAIN world de la página para generar el PDF.
- * IMPORTANTE: Esta función se serializa y envía a la página, por eso no puede
- * referenciar ninguna variable externa del popup — debe ser 100% autocontenida.
+ * Función que se serializa y ejecuta en el MAIN world de la página.
+ * ES 100% AUTOCONTENIDA — no puede referenciar variables del popup.
+ *
+ * Flujo:
+ *   1. Carga el HTML de cada página via JSONP (script tag + callback)
+ *   2. Intenta renderizar con jsPDF.html() (primario)
+ *   3. Si falla, usa html2canvas por página (fallback)
+ *
+ * @param {Array} pagesData - [{ pageNum, origWidth, origHeight, contentUrl, blur }]
+ * @returns {{ success, pages, total, skipped, filename, method, error }}
  */
-function generatePdfInPage() {
+async function generatePdfFromJsonp(pagesData) {
+
+    // ── Helper: Cargar JSONP de una página via script tag ────────────────
+    function loadJsonpPage(url, pageNum) {
+        return new Promise((resolve, reject) => {
+            const callbackName = `page${pageNum}_callback`;
+            const savedCallback = window[callbackName];
+            let scriptEl;
+
+            const timeout = setTimeout(() => {
+                cleanup();
+                reject(new Error(`Timeout cargando página ${pageNum}`));
+            }, 30000);
+
+            function cleanup() {
+                clearTimeout(timeout);
+                if (savedCallback) window[callbackName] = savedCallback;
+                else delete window[callbackName];
+                if (scriptEl?.parentNode) scriptEl.remove();
+            }
+
+            window[callbackName] = function (data) {
+                cleanup();
+                if (Array.isArray(data) && data.length > 0) {
+                    resolve(data[0]); // El HTML como string
+                } else {
+                    reject(new Error(`Datos JSONP inválidos para página ${pageNum}`));
+                }
+            };
+
+            scriptEl = document.createElement('script');
+            scriptEl.src = url;
+            scriptEl.onerror = () => {
+                cleanup();
+                reject(new Error(`Error de red cargando página ${pageNum}`));
+            };
+            document.head.appendChild(scriptEl);
+        });
+    }
+
+    // ── Helper: Extraer dimensiones reales del HTML de la página ─────────
+    function extractDimensions(html, fallbackW, fallbackH) {
+        const match = html.match(/style\s*=\s*"[^"]*?width:\s*(\d+)px;\s*height:\s*(\d+)px/);
+        if (match) {
+            return { w: parseInt(match[1], 10), h: parseInt(match[2], 10) };
+        }
+        return { w: fallbackW, h: fallbackH };
+    }
+
+    // ── Helper: Crear contenedor off-screen para una página ─────────────
+    function createPageContainer(html, width, height) {
+        const el = document.createElement('div');
+        el.style.cssText = [
+            'position: fixed',
+            'left: -99999px',
+            'top: 0',
+            `width: ${width}px`,
+            `height: ${height}px`,
+            'overflow: hidden',
+            'background: #ffffff',
+            'z-index: -9999',
+        ].join(';');
+        el.innerHTML = html;
+
+        // Convertir atributo 'orig' → 'src' en imágenes
+        // Scribd usa 'orig' para lazy-loading de imágenes
+        el.querySelectorAll('img[orig]').forEach(img => {
+            const origSrc = img.getAttribute('orig');
+            if (origSrc) img.src = origSrc;
+        });
+
+        return el;
+    }
+
+    // ── Helper: Esperar que todas las imágenes de un contenedor carguen ──
+    async function waitForImages(container) {
+        const images = [...container.querySelectorAll('img')];
+        if (!images.length) return;
+
+        await Promise.allSettled(
+            images.map(img => {
+                if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+                return new Promise(resolve => {
+                    img.onload = resolve;
+                    img.onerror = resolve;
+                    setTimeout(resolve, 10000); // Max 10s por imagen
+                });
+            })
+        );
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // EJECUCIÓN PRINCIPAL
+    // ═══════════════════════════════════════════════════════════════════════
     try {
-        if (typeof window.jspdf === 'undefined' || typeof window.jspdf.jsPDF !== 'function') {
+        // Verificar dependencias
+        if (!window.jspdf?.jsPDF) {
             return { success: false, error: 'jsPDF no está disponible en window.jspdf.' };
+        }
+        const hasHtml2Canvas = typeof window.html2canvas === 'function';
+        if (!hasHtml2Canvas) {
+            return { success: false, error: 'html2canvas no está disponible.' };
         }
 
         const { jsPDF } = window.jspdf;
-        const canvases = [...document.querySelectorAll('canvas')].filter(
-            c => c.width > 0 && c.height > 0
-        );
 
-        if (canvases.length === 0) {
-            return { success: false, error: 'No se encontraron páginas válidas.' };
+        // ── PASO 1: Cargar HTML de cada JSONP ───────────────────────────
+        const loadedPages = [];
+        for (const page of pagesData) {
+            try {
+                const html = await loadJsonpPage(page.contentUrl, page.pageNum);
+                loadedPages.push({ ...page, html });
+            } catch (err) {
+                console.warn(`[ScribdPDF] ${err.message}`);
+                loadedPages.push({ ...page, html: null, loadError: err.message });
+            }
         }
 
-        const firstCanvas = canvases[0];
-        const orientation = firstCanvas.width >= firstCanvas.height ? 'landscape' : 'portrait';
-        const pdf = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
-        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const validPages = loadedPages.filter(p => p.html !== null);
+        if (validPages.length === 0) {
+            const errors = loadedPages.map(p => `P${p.pageNum}: ${p.loadError}`).join('; ');
+            return { success: false, error: `No se pudo cargar ninguna página. ${errors}` };
+        }
 
-        canvases.forEach((canvas, index) => {
-            if (index > 0) pdf.addPage();
+        // Dimensiones de la primera página (para configurar el PDF)
+        const firstDims = extractDimensions(
+            validPages[0].html,
+            validPages[0].origWidth,
+            validPages[0].origHeight
+        );
 
-            let imgData;
+        // ── PASO 2: Método primario — jsPDF.html() ─────────────────────
+        // Renderiza HTML directamente a PDF. Internamente usa html2canvas
+        // pero la API es declarativa: HTML → PDF sin intervención manual.
+        //
+        // Se usa para documentos de hasta MAX_PRIMARY_PAGES páginas.
+        // Para documentos más grandes, el canvas resultante sería enorme
+        // y podría causar problemas de memoria.
+
+        const MAX_PRIMARY_PAGES = 30;
+
+        if (validPages.length <= MAX_PRIMARY_PAGES) {
             try {
-                imgData = canvas.toDataURL('image/jpeg', 0.92);
-            } catch (e) {
-                // Canvas tainted por CORS — fallback a PNG
-                imgData = canvas.toDataURL('image/png');
-            }
+                // Crear wrapper con todas las páginas apiladas verticalmente
+                const wrapper = document.createElement('div');
+                wrapper.style.cssText = 'position:fixed;left:-99999px;top:0;background:#fff;z-index:-9999;';
 
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+                for (const page of validPages) {
+                    const dims = extractDimensions(page.html, page.origWidth, page.origHeight);
+                    const pageDiv = document.createElement('div');
+                    pageDiv.style.cssText = [
+                        `width:${dims.w}px`,
+                        `height:${dims.h}px`,
+                        'overflow:hidden',
+                        'position:relative',
+                        'background:#fff',
+                    ].join(';');
+                    pageDiv.innerHTML = page.html;
+
+                    // Fix images
+                    pageDiv.querySelectorAll('img[orig]').forEach(img => {
+                        const origSrc = img.getAttribute('orig');
+                        if (origSrc) img.src = origSrc;
+                    });
+
+                    wrapper.appendChild(pageDiv);
+                }
+
+                document.body.appendChild(wrapper);
+                await waitForImages(wrapper);
+                // Esperar a que CSS se aplique completamente
+                await new Promise(r => setTimeout(r, 400));
+
+                const primaryPdf = new jsPDF({
+                    orientation: firstDims.w > firstDims.h ? 'l' : 'p',
+                    unit: 'px',
+                    format: [firstDims.w, firstDims.h],
+                    hotfixes: ['px_scaling'],
+                });
+
+                await new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => reject(new Error('jsPDF.html() timeout (120s)')), 120000);
+
+                    primaryPdf.html(wrapper, {
+                        callback: function () {
+                            clearTimeout(timer);
+                            resolve();
+                        },
+                        x: 0,
+                        y: 0,
+                        width: firstDims.w,
+                        windowWidth: firstDims.w,
+                        autoPaging: 'text',
+                        html2canvas: {
+                            scale: 2,
+                            useCORS: true,
+                            allowTaint: true,
+                            backgroundColor: '#ffffff',
+                            logging: false,
+                            width: firstDims.w,
+                        },
+                    });
+                });
+
+                wrapper.remove();
+
+                // Quitar páginas en blanco extra que jsPDF.html() pueda agregar
+                let totalPdfPages = primaryPdf.internal.getNumberOfPages();
+                while (totalPdfPages > validPages.length) {
+                    primaryPdf.deletePage(totalPdfPages);
+                    totalPdfPages--;
+                }
+
+                const filename = `scribd-doc-${Date.now()}.pdf`;
+                primaryPdf.save(filename);
+
+                return {
+                    success: true,
+                    pages: validPages.length,
+                    total: pagesData.length,
+                    skipped: pagesData.length - validPages.length,
+                    filename,
+                    method: 'jsPDF.html',
+                };
+
+            } catch (primaryErr) {
+                console.warn('[ScribdPDF] Método primario (jsPDF.html) falló:', primaryErr.message);
+                console.warn('[ScribdPDF] Usando fallback html2canvas por página...');
+                // Limpiar wrapper si quedó en el DOM
+                const leftover = document.querySelector('[style*="left:-99999px"]');
+                if (leftover) leftover.remove();
+            }
+        }
+
+        // ── PASO 3: Fallback — html2canvas por página ───────────────────
+        // Renderiza cada página individualmente con html2canvas y la agrega
+        // como imagen al PDF. Más robusto para documentos grandes o cuando
+        // jsPDF.html() falla.
+
+        const fallbackPdf = new jsPDF({
+            orientation: firstDims.w > firstDims.h ? 'l' : 'p',
+            unit: 'px',
+            format: [firstDims.w, firstDims.h],
+            hotfixes: ['px_scaling'],
         });
 
-        const filename = `scribd-doc-${Date.now()}.pdf`;
-        pdf.save(filename);
+        let renderedCount = 0;
 
-        return { success: true, pages: canvases.length, filename };
+        for (let i = 0; i < validPages.length; i++) {
+            const page = validPages[i];
+            const dims = extractDimensions(page.html, page.origWidth, page.origHeight);
+
+            // Agregar nueva página (la primera ya existe al crear el PDF)
+            if (i > 0) {
+                const orient = dims.w > dims.h ? 'l' : 'p';
+                fallbackPdf.addPage([dims.w, dims.h], orient);
+            }
+
+            const container = createPageContainer(page.html, dims.w, dims.h);
+            document.body.appendChild(container);
+            await waitForImages(container);
+            await new Promise(r => setTimeout(r, 200));
+
+            try {
+                const canvas = await window.html2canvas(container, {
+                    width: dims.w,
+                    height: dims.h,
+                    scale: 2,
+                    useCORS: true,
+                    allowTaint: true,
+                    backgroundColor: '#ffffff',
+                    logging: false,
+                });
+
+                const imgData = canvas.toDataURL('image/jpeg', 0.92);
+                fallbackPdf.addImage(imgData, 'JPEG', 0, 0, dims.w, dims.h);
+                renderedCount++;
+            } catch (renderErr) {
+                console.error(`[ScribdPDF] Fallback falló para página ${page.pageNum}:`, renderErr.message);
+            }
+
+            container.remove();
+        }
+
+        if (renderedCount === 0) {
+            return { success: false, error: 'Ningún método de renderizado logró convertir las páginas.' };
+        }
+
+        const filename = `scribd-doc-${Date.now()}.pdf`;
+        fallbackPdf.save(filename);
+
+        return {
+            success: true,
+            pages: renderedCount,
+            total: pagesData.length,
+            skipped: pagesData.length - renderedCount,
+            filename,
+            method: 'html2canvas',
+        };
+
     } catch (err) {
         return { success: false, error: err.message };
     }
 }
 
+// ─── DESCARGAR PDF ────────────────────────────────────────────────────────────
+
 /**
  * Genera y descarga el PDF.
  *
- * Flujo MV3 correcto para evitar CSP (sin eval / new Function):
- *   1. Inyectar jsPDF como archivo en MAIN world → se registra en window.jspdf de la página
- *   2. Inyectar generatePdfInPage como función  en MAIN world → puede usar window.jspdf
+ * Flujo MV3:
+ *   1. Inyectar html2canvas en MAIN world
+ *   2. Inyectar jsPDF en MAIN world
+ *   3. Inyectar y ejecutar generatePdfFromJsonp con los datos de las páginas
  *
- * El MAIN world (contexto real de la página) no tiene las restricciones de CSP
- * que aplican a los contextos de extensión (Isolated World / service worker).
+ * El MAIN world (contexto real de la página) tiene acceso a:
+ *   - Los estilos CSS de Scribd necesarios para renderizar correctamente
+ *   - Capacidad de cargar JSONP via script tags
  */
 async function handleDownload() {
-    if (detectedCanvases.length === 0) return;
+    if (detectedPages.length === 0) return;
 
     setLoading(true);
     showProgress(true);
     progressFill.className = 'progress-fill indeterminate';
     progressLabel.textContent = 'Generando PDF...';
     progressPct.textContent = '';
-    setStatus('loading', 'Generando PDF...', `Procesando ${detectedCanvases.length} página(s). Esto puede tomar unos segundos.`);
+    setStatus('loading', 'Generando PDF...',
+        `Procesando ${detectedPages.length} página(s) via JSONP. Esto puede tomar unos segundos.`
+    );
 
     try {
         const tab = await getActiveTab();
 
-        // Paso 1: inyectar jsPDF en el MAIN world (contexto de la página).
-        // Usa 'files' para evitar cualquier eval — Chrome inyecta el archivo directamente.
+        // Paso 1: Inyectar html2canvas en MAIN world
+        await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['html2canvas.min.js'],
+            world: 'MAIN',
+        });
+
+        // Paso 2: Inyectar jsPDF en MAIN world
         await chrome.scripting.executeScript({
             target: { tabId: tab.id },
             files: ['jspdf.umd.min.js'],
             world: 'MAIN',
         });
 
-        // Paso 2: ejecutar la función generadora en el MAIN world.
-        // generatePdfInPage() puede acceder a window.jspdf porque corre en el mismo mundo.
+        // Paso 3: Ejecutar la función de generación con los datos de las páginas
         const results = await chrome.scripting.executeScript({
             target: { tabId: tab.id },
-            func: generatePdfInPage,
+            func: generatePdfFromJsonp,
+            args: [detectedPages],
             world: 'MAIN',
         });
 
@@ -262,13 +552,21 @@ async function handleDownload() {
             throw new Error(result?.error || 'Error desconocido al generar el PDF.');
         }
 
+        // Actualizar UI con resultado exitoso
         progressFill.className = 'progress-fill';
         progressFill.style.width = '100%';
         progressLabel.textContent = '¡PDF generado!';
         progressPct.textContent = '100%';
 
+        const methodLabel = result.method === 'jsPDF.html'
+            ? 'renderizado HTML directo'
+            : 'html2canvas (fallback)';
+        const skipNote = result.skipped > 0
+            ? ` ${result.skipped} página(s) no se pudieron cargar.`
+            : '';
+
         setStatus('success', '¡Descarga completada!',
-            `Se descargaron ${result.pages} página(s) en "${result.filename}".`
+            `${result.pages} página(s) en "${result.filename}" — ${methodLabel}.${skipNote}`
         );
 
     } catch (err) {

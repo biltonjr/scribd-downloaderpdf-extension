@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "Scribd Downloader PDF",
-    "version": "2.0",
-    "description": "Descarga documentos PDF de Scribd con un solo click.",
+    "version": "3.0",
+    "description": "Descarga documentos PDF de Scribd extrayendo HTML via JSONP.",
     "action": {
         "default_popup": "popup.html"
     },
@@ -23,7 +23,7 @@
     ],
     "web_accessible_resources": [
         {
-            "resources": ["jspdf.umd.min.js"],
+            "resources": ["jspdf.umd.min.js", "html2canvas.min.js"],
             "matches": ["<all_urls>"]
         }
     ]
