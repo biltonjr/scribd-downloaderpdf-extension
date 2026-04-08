@@ -3,6 +3,6 @@ document.getElementById('downloadBtn').addEventListener('click', async () => {
 
     chrome.scripting.executeScript({
         target: {tabId : tab.id},
-        files: []
+        files: ['jspdf.umd.min.js', 'content.js']
     })
 })
