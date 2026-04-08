@@ -169,7 +169,63 @@ async function handleDetect() {
 }
 
 /**
+ * Función que se inyecta en el MAIN world de la página para generar el PDF.
+ * IMPORTANTE: Esta función se serializa y envía a la página, por eso no puede
+ * referenciar ninguna variable externa del popup — debe ser 100% autocontenida.
+ */
+function generatePdfInPage() {
+    try {
+        if (typeof window.jspdf === 'undefined' || typeof window.jspdf.jsPDF !== 'function') {
+            return { success: false, error: 'jsPDF no está disponible en window.jspdf.' };
+        }
+
+        const { jsPDF } = window.jspdf;
+        const canvases = [...document.querySelectorAll('canvas')].filter(
+            c => c.width > 0 && c.height > 0
+        );
+
+        if (canvases.length === 0) {
+            return { success: false, error: 'No se encontraron páginas válidas.' };
+        }
+
+        const firstCanvas = canvases[0];
+        const orientation = firstCanvas.width >= firstCanvas.height ? 'landscape' : 'portrait';
+        const pdf = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+
+        canvases.forEach((canvas, index) => {
+            if (index > 0) pdf.addPage();
+
+            let imgData;
+            try {
+                imgData = canvas.toDataURL('image/jpeg', 0.92);
+            } catch (e) {
+                // Canvas tainted por CORS — fallback a PNG
+                imgData = canvas.toDataURL('image/png');
+            }
+
+            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+            pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+        });
+
+        const filename = `scribd-doc-${Date.now()}.pdf`;
+        pdf.save(filename);
+
+        return { success: true, pages: canvases.length, filename };
+    } catch (err) {
+        return { success: false, error: err.message };
+    }
+}
+
+/**
  * Genera y descarga el PDF.
+ *
+ * Flujo MV3 correcto para evitar CSP (sin eval / new Function):
+ *   1. Inyectar jsPDF como archivo en MAIN world → se registra en window.jspdf de la página
+ *   2. Inyectar generatePdfInPage como función  en MAIN world → puede usar window.jspdf
+ *
+ * El MAIN world (contexto real de la página) no tiene las restricciones de CSP
+ * que aplican a los contextos de extensión (Isolated World / service worker).
  */
 async function handleDownload() {
     if (detectedCanvases.length === 0) return;
@@ -183,12 +239,27 @@ async function handleDownload() {
 
     try {
         const tab = await getActiveTab();
-        await ensureContentScript(tab.id);
 
-        const response = await chrome.tabs.sendMessage(tab.id, { action: 'GENERATE_PDF' });
+        // Paso 1: inyectar jsPDF en el MAIN world (contexto de la página).
+        // Usa 'files' para evitar cualquier eval — Chrome inyecta el archivo directamente.
+        await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['jspdf.umd.min.js'],
+            world: 'MAIN',
+        });
 
-        if (!response || !response.success) {
-            throw new Error(response?.error || 'Error desconocido al generar el PDF.');
+        // Paso 2: ejecutar la función generadora en el MAIN world.
+        // generatePdfInPage() puede acceder a window.jspdf porque corre en el mismo mundo.
+        const results = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: generatePdfInPage,
+            world: 'MAIN',
+        });
+
+        const result = results?.[0]?.result;
+
+        if (!result || !result.success) {
+            throw new Error(result?.error || 'Error desconocido al generar el PDF.');
         }
 
         progressFill.className = 'progress-fill';
@@ -197,7 +268,7 @@ async function handleDownload() {
         progressPct.textContent = '100%';
 
         setStatus('success', '¡Descarga completada!',
-            `Se descargaron ${response.pages} página(s) en "${response.filename}".`
+            `Se descargaron ${result.pages} página(s) en "${result.filename}".`
         );
 
     } catch (err) {
@@ -207,7 +278,6 @@ async function handleDownload() {
     } finally {
         setLoading(false);
 
-        // Resetear barra después de 3s
         setTimeout(() => {
             showProgress(false);
             progressFill.style.width = '0%';
