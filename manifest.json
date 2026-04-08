@@ -1,16 +1,30 @@
 {
-    "manifest_version" : 3,
-    "name" : "Scribd Dowloader Pdf",
-    "version" : "1.0",
-    "description" : "Descarga los pdfs con un solo click.",
-    "action" : {
-        "default_popup" : "popup.html"
+    "manifest_version": 3,
+    "name": "Scribd Downloader PDF",
+    "version": "2.0",
+    "description": "Descarga documentos PDF de Scribd con un solo click.",
+    "action": {
+        "default_popup": "popup.html"
     },
-    "permissions" : [
+    "permissions": [
         "activeTab",
-        "scripting"
+        "scripting",
+        "tabs"
     ],
-    "host_permissions" : [
+    "host_permissions": [
         "<all_urls>"
+    ],
+    "content_scripts": [
+        {
+            "matches": ["<all_urls>"],
+            "js": ["content-bridge.js"],
+            "run_at": "document_idle"
+        }
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": ["jspdf.umd.min.js"],
+            "matches": ["<all_urls>"]
+        }
     ]
 }

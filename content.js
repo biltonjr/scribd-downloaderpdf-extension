@@ -1,28 +1,8 @@
-const { jspdf } = window.jspdf
-
-const extractPdf = () => {
-    const canvases = document.querySelectorAll('canvas');
-
-    if (canvases.length === 0){
-        alert("No se encontraron páginas en este sitio.");
-        return;
-    }
-
-    const pdf = new jspdf('pdf', 'mm', 'a4');
-    const pdfWidth = pdf.internal.pageSize.getWidth();
-
-    canvases.forEach((canvas, index) => {
-        if (index>0){
-            pdf.addPage();
-        }
-
-        const imgData = canvas.toDataURL('image/jpeg', 0.9);
-        const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-        pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
-    } );
-
-    pdf.save('documento-extraido.pdf');
-}
-
-extractPdf();
-
+/**
+ * content.js — DEPRECATED
+ * Este archivo ya no se usa directamente. La lógica fue migrada a content-bridge.js
+ * que implementa un sistema de mensajería robusto con el popup.
+ *
+ * Se mantiene el archivo para compatibilidad, pero no realiza ninguna acción.
+ */
+console.info('[ScribdDownloader] content.js cargado (deprecated, usando content-bridge.js)');
