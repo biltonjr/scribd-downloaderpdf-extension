@@ -281,6 +281,76 @@ async function generatePdfFromJsonp(pagesData) {
         );
     }
 
+    // ── Helper: Convertir imágenes a base64 para evitar CORS ────────────
+    // Las imágenes de html.scribd.com no tienen CORS headers, así que
+    // html2canvas no puede renderizarlas directamente. Usamos el background
+    // service worker (que tiene host_permissions) para descargarlas y
+    // convertirlas a Data URLs (base64) que sí son renderizables.
+    //
+    // Cadena: MAIN world → postMessage → content-bridge → chrome.runtime
+    //         → background.js (fetch) → base64 → misma cadena de vuelta
+    async function convertImagesToBase64(container) {
+        const images = [...container.querySelectorAll('img')];
+        if (!images.length) return;
+
+        // Recoger todas las URLs únicas (evitar fetch duplicados)
+        const urlToElements = new Map();
+        for (const img of images) {
+            const url = img.getAttribute('orig') || img.getAttribute('src') || img.src;
+            if (!url || url.startsWith('data:') || url.startsWith('blob:')) continue;
+            if (!urlToElements.has(url)) urlToElements.set(url, []);
+            urlToElements.get(url).push(img);
+        }
+
+        if (urlToElements.size === 0) return;
+
+        const urls = [...urlToElements.keys()];
+        const batchId = `batch_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+        // Enviar batch al background service worker via content-bridge
+        let results;
+        try {
+            results = await new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => {
+                    window.removeEventListener('message', handler);
+                    reject(new Error('Timeout descargando imágenes (60s)'));
+                }, 60000);
+
+                function handler(event) {
+                    if (event.data?.type === '__SCRIBD_IMAGES_RESULT' && event.data.batchId === batchId) {
+                        clearTimeout(timeout);
+                        window.removeEventListener('message', handler);
+                        if (event.data.success) {
+                            resolve(event.data.results);
+                        } else {
+                            reject(new Error(event.data.error || 'Error en batch de imágenes'));
+                        }
+                    }
+                }
+
+                window.addEventListener('message', handler);
+                window.postMessage({ type: '__SCRIBD_FETCH_IMAGES', urls, batchId }, '*');
+            });
+        } catch (err) {
+            console.warn('[ScribdPDF] convertImagesToBase64 falló:', err.message);
+            return; // Continuar sin imágenes — no bloquear el proceso
+        }
+
+        // Aplicar Data URLs a todos los <img> que coincidan
+        let converted = 0;
+        for (const [url, imgElements] of urlToElements.entries()) {
+            const dataUrl = results[url];
+            if (dataUrl) {
+                for (const img of imgElements) {
+                    img.src = dataUrl;
+                }
+                converted++;
+            }
+        }
+
+        console.info(`[ScribdPDF] Imágenes convertidas a base64: ${converted}/${urlToElements.size}`);
+    }
+
     // ═══════════════════════════════════════════════════════════════════════
     // EJECUCIÓN PRINCIPAL
     // ═══════════════════════════════════════════════════════════════════════
@@ -359,6 +429,8 @@ async function generatePdfFromJsonp(pagesData) {
                 }
 
                 document.body.appendChild(wrapper);
+                // Convertir imágenes a base64 ANTES de renderizar (evita CORS)
+                await convertImagesToBase64(wrapper);
                 await waitForImages(wrapper);
                 // Esperar a que CSS se aplique completamente
                 await new Promise(r => setTimeout(r, 400));
@@ -450,6 +522,8 @@ async function generatePdfFromJsonp(pagesData) {
 
             const container = createPageContainer(page.html, dims.w, dims.h);
             document.body.appendChild(container);
+            // Convertir imágenes a base64 ANTES de renderizar (evita CORS)
+            await convertImagesToBase64(container);
             await waitForImages(container);
             await new Promise(r => setTimeout(r, 200));
 

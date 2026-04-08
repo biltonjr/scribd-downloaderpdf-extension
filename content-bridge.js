@@ -25,6 +25,42 @@ if (typeof window.__scribdBridgeLoaded === 'undefined') {
         }
     });
 
+    // ─── RELAY DE IMÁGENES (MAIN world ↔ Background Service Worker) ──────
+    // El MAIN world no tiene acceso a chrome.runtime, así que el content
+    // script actúa como puente para las solicitudes de imágenes cross-origin.
+    //
+    // Flujo: MAIN world → postMessage → content-bridge → chrome.runtime
+    //        → background.js (fetch sin CORS) → respuesta por la misma cadena
+
+    window.addEventListener('message', (event) => {
+        if (event.source !== window) return;
+        if (event.data?.type === '__SCRIBD_FETCH_IMAGES') {
+            relayImageFetchToBackground(event.data);
+        }
+    });
+
+    async function relayImageFetchToBackground(data) {
+        try {
+            const response = await chrome.runtime.sendMessage({
+                action: 'FETCH_IMAGES_BATCH',
+                urls: data.urls,
+            });
+
+            window.postMessage({
+                type: '__SCRIBD_IMAGES_RESULT',
+                batchId: data.batchId,
+                ...response,
+            }, '*');
+        } catch (err) {
+            window.postMessage({
+                type: '__SCRIBD_IMAGES_RESULT',
+                batchId: data.batchId,
+                success: false,
+                error: err.message,
+            }, '*');
+        }
+    }
+
     // ─── DETECCIÓN DE PÁGINAS ─────────────────────────────────────────────
 
     /**
