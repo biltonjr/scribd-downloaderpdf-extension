@@ -54,13 +54,20 @@ if (typeof window.__scribdBridgeLoaded === 'undefined') {
 
     /**
      * Genera y descarga el PDF desde los canvases de la página.
-     * Inyecta jsPDF dinámicamente si no está disponible.
+     * Carga jsPDF en el mundo aislado del content script via fetch+eval.
      */
     async function handleGeneratePdf(sendResponse) {
         try {
-            // Inyectar jsPDF si no está ya disponible en window
+            // Cargar jsPDF en el contexto aislado si no está disponible.
+            // NO se puede usar <script> tag porque ese código corre en el MAIN world
+            // (contexto de la página), inaccesible desde el mundo aislado del content script.
             if (typeof window.jspdf === 'undefined') {
-                await injectJsPdf();
+                await loadJsPdfInIsolatedWorld();
+            }
+
+            // Verificar que la carga fue exitosa
+            if (typeof window.jspdf === 'undefined' || typeof window.jspdf.jsPDF !== 'function') {
+                throw new Error('jsPDF no se pudo inicializar en el contexto del content script.');
             }
 
             const { jsPDF } = window.jspdf;
@@ -86,7 +93,7 @@ if (typeof window.__scribdBridgeLoaded === 'undefined') {
                 try {
                     imgData = canvas.toDataURL('image/jpeg', 0.92);
                 } catch (e) {
-                    // Canvas tainted (CORS) — intentar PNG como fallback
+                    // Canvas tainted por CORS — fallback a PNG
                     imgData = canvas.toDataURL('image/png');
                 }
 
@@ -104,26 +111,37 @@ if (typeof window.__scribdBridgeLoaded === 'undefined') {
     }
 
     /**
-     * Inyecta la librería jsPDF en el contexto de la página como script tag.
+     * Carga jsPDF directamente en el mundo aislado del content script.
+     *
+     * Por qué fetch + new Function en vez de <script> tag:
+     *   - Los <script> tags se ejecutan en el MAIN world (contexto de la página web).
+     *   - El content script vive en un ISOLATED world con su propio `window`.
+     *   - Al hacer fetch del recurso de extensión y evaluarlo con new Function(),
+     *     el código se ejecuta en el mundo aislado y `window.jspdf` queda disponible
+     *     para el content script.
      */
-    function injectJsPdf() {
-        return new Promise((resolve, reject) => {
-            if (typeof window.jspdf !== 'undefined') {
-                resolve();
-                return;
-            }
+    async function loadJsPdfInIsolatedWorld() {
+        if (typeof window.jspdf !== 'undefined') return;
 
-            const script = document.createElement('script');
-            script.src = chrome.runtime.getURL('jspdf.umd.min.js');
-            script.onload = () => {
-                script.remove();
-                resolve();
-            };
-            script.onerror = () => {
-                script.remove();
-                reject(new Error('No se pudo cargar jsPDF.'));
-            };
-            (document.head || document.documentElement).appendChild(script);
-        });
+        const url = chrome.runtime.getURL('jspdf.umd.min.js');
+
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error(`No se pudo cargar jsPDF (HTTP ${response.status}).`);
+        }
+
+        const code = await response.text();
+
+        // Ejecutar en el contexto aislado actual (no en la página)
+        // eslint-disable-next-line no-new-func
+        const runner = new Function(code);
+        runner();
+
+        // Pequeña pausa para que el UMD module se registre en window
+        await new Promise(r => setTimeout(r, 50));
+
+        if (typeof window.jspdf === 'undefined') {
+            throw new Error('jsPDF se cargó pero no se registró en window.jspdf.');
+        }
     }
 }
