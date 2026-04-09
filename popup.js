@@ -239,18 +239,161 @@ async function generatePdfFromJsonp(pagesData) {
         return { w: fallbackW, h: fallbackH };
     }
 
-    // ── Helper: Crear contenedor off-screen para una página ─────────────
+    function parseInlineStyle(styleText) {
+        const out = {};
+        if (!styleText) return out;
+        styleText.split(';').forEach(part => {
+            const [k, v] = part.split(':');
+            if (!k || !v) return;
+            out[k.trim().toLowerCase()] = v.trim();
+        });
+        return out;
+    }
+
+    function pxToNumber(value, fallback = 0) {
+        if (!value) return fallback;
+        const n = parseFloat(String(value).replace('px', '').trim());
+        return Number.isFinite(n) ? n : fallback;
+    }
+
+    function colorToRgb(color) {
+        if (!color) return [35, 31, 32];
+        const normalized = color.trim().toLowerCase();
+        if (/^#[0-9a-f]{6}$/.test(normalized)) {
+            return [
+                parseInt(normalized.slice(1, 3), 16),
+                parseInt(normalized.slice(3, 5), 16),
+                parseInt(normalized.slice(5, 7), 16),
+            ];
+        }
+        return [35, 31, 32];
+    }
+
+    function isCanvasMostlyBlank(canvas) {
+        try {
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return false;
+
+            const width = canvas.width;
+            const height = canvas.height;
+            if (!width || !height) return true;
+
+            const sampleCols = 32;
+            const sampleRows = 32;
+            let whiteOrTransparent = 0;
+            let total = 0;
+
+            for (let y = 0; y < sampleRows; y++) {
+                for (let x = 0; x < sampleCols; x++) {
+                    const sx = Math.floor((x / (sampleCols - 1)) * (width - 1));
+                    const sy = Math.floor((y / (sampleRows - 1)) * (height - 1));
+                    const pixel = ctx.getImageData(sx, sy, 1, 1).data;
+                    const [r, g, b, a] = pixel;
+                    const isWhite = r > 248 && g > 248 && b > 248;
+                    const isTransparent = a < 8;
+                    if (isWhite || isTransparent) whiteOrTransparent++;
+                    total++;
+                }
+            }
+
+            return (whiteOrTransparent / total) > 0.985;
+        } catch {
+            return false;
+        }
+    }
+
+    function renderTextLayerToPdf(pdf, html, dims) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, 'text/html');
+        const pageEl = doc.querySelector('.newpage') || doc.body;
+        const spans = [...pageEl.querySelectorAll('span.a')];
+        if (!spans.length) return false;
+
+        const textItems = [];
+        let maxLeft = 0;
+        let maxTop = 0;
+
+        for (const span of spans) {
+            let left = 0;
+            let top = 0;
+            let fontSize = 14;
+            let color = '#231f20';
+
+            let current = span;
+            while (current && current !== pageEl.parentElement) {
+                if (current.nodeType !== 1) {
+                    current = current.parentElement;
+                    continue;
+                }
+                const styleObj = parseInlineStyle(current.getAttribute('style') || '');
+                left += pxToNumber(styleObj.left, 0);
+                top += pxToNumber(styleObj.top, 0);
+                if (styleObj['font-size']) fontSize = pxToNumber(styleObj['font-size'], fontSize);
+                if (styleObj.color) color = styleObj.color;
+                current = current.parentElement;
+            }
+
+            const text = (span.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!text) continue;
+
+            maxLeft = Math.max(maxLeft, left);
+            maxTop = Math.max(maxTop, top + fontSize);
+            textItems.push({ text, left, top, fontSize, color });
+        }
+
+        if (!textItems.length) return false;
+
+        let scale = 1;
+        if (maxLeft > dims.w * 1.2 || maxTop > dims.h * 1.2) {
+            const sx = dims.w / Math.max(maxLeft, 1);
+            const sy = dims.h / Math.max(maxTop, 1);
+            scale = Math.min(sx, sy);
+        }
+
+        for (const item of textItems) {
+            const [r, g, b] = colorToRgb(item.color);
+            pdf.setTextColor(r, g, b);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(Math.max(6, item.fontSize * scale));
+            pdf.text(item.text, item.left * scale, item.top * scale, { baseline: 'top' });
+        }
+
+        return true;
+    }
+
+    // ── Helper: CSS mínima para renderizar correctamente el HTML JSONP ───
+    function ensureJsonpRenderStyle() {
+        const STYLE_ID = '__scribd_jsonp_render_style__';
+        if (document.getElementById(STYLE_ID)) return;
+
+        const style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = `
+            .newpage{position:relative;overflow:hidden;background:#fff;}
+            .newpage .text_layer,
+            .newpage .image_layer{position:absolute;left:0;top:0;width:100%;height:100%;}
+            .newpage .ie_fix{position:relative;width:100%;height:100%;}
+            .newpage .a{position:absolute;display:block;white-space:pre;}
+            .newpage .g{position:relative;display:inline-block;}
+            .newpage .absimg{position:absolute;display:block;}
+        `;
+        document.head.appendChild(style);
+    }
+
+    // ── Helper: Crear contenedor para una página ────────────────────────
     function createPageContainer(html, width, height) {
         const el = document.createElement('div');
         el.style.cssText = [
             'position: fixed',
-            'left: -99999px',
+            'left: 0',
             'top: 0',
+            'opacity: 0',
+            'pointer-events: none',
             `width: ${width}px`,
             `height: ${height}px`,
             'overflow: hidden',
             'background: #ffffff',
-            'z-index: -9999',
+            'z-index: 0',
         ].join(';');
         el.innerHTML = html;
 
@@ -355,6 +498,8 @@ async function generatePdfFromJsonp(pagesData) {
     // EJECUCIÓN PRINCIPAL
     // ═══════════════════════════════════════════════════════════════════════
     try {
+        ensureJsonpRenderStyle();
+
         // Verificar dependencias
         if (!window.jspdf?.jsPDF) {
             return { success: false, error: 'jsPDF no está disponible en window.jspdf.' };
@@ -405,7 +550,7 @@ async function generatePdfFromJsonp(pagesData) {
             try {
                 // Crear wrapper con todas las páginas apiladas verticalmente
                 const wrapper = document.createElement('div');
-                wrapper.style.cssText = 'position:fixed;left:-99999px;top:0;background:#fff;z-index:-9999;';
+                wrapper.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none;background:#fff;z-index:0;';
 
                 for (const page of validPages) {
                     const dims = extractDimensions(page.html, page.origWidth, page.origHeight);
@@ -462,6 +607,8 @@ async function generatePdfFromJsonp(pagesData) {
                             backgroundColor: '#ffffff',
                             logging: false,
                             width: firstDims.w,
+                            scrollX: 0,
+                            scrollY: 0,
                         },
                     });
                 });
@@ -536,13 +683,25 @@ async function generatePdfFromJsonp(pagesData) {
                     allowTaint: true,
                     backgroundColor: '#ffffff',
                     logging: false,
+                    scrollX: 0,
+                    scrollY: 0,
                 });
 
-                const imgData = canvas.toDataURL('image/jpeg', 0.92);
-                fallbackPdf.addImage(imgData, 'JPEG', 0, 0, dims.w, dims.h);
-                renderedCount++;
+                if (!isCanvasMostlyBlank(canvas)) {
+                    const imgData = canvas.toDataURL('image/jpeg', 0.92);
+                    fallbackPdf.addImage(imgData, 'JPEG', 0, 0, dims.w, dims.h);
+                    renderedCount++;
+                } else {
+                    console.warn(`[ScribdPDF] Página ${page.pageNum} renderizada en blanco por canvas; usando texto vectorial.`);
+                    if (renderTextLayerToPdf(fallbackPdf, page.html, dims)) {
+                        renderedCount++;
+                    }
+                }
             } catch (renderErr) {
                 console.error(`[ScribdPDF] Fallback falló para página ${page.pageNum}:`, renderErr.message);
+                if (renderTextLayerToPdf(fallbackPdf, page.html, dims)) {
+                    renderedCount++;
+                }
             }
 
             container.remove();
