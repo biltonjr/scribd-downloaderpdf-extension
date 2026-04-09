@@ -239,18 +239,39 @@ async function generatePdfFromJsonp(pagesData) {
         return { w: fallbackW, h: fallbackH };
     }
 
-    // ── Helper: Crear contenedor off-screen para una página ─────────────
+    // ── Helper: CSS mínima para renderizar correctamente el HTML JSONP ───
+    function ensureJsonpRenderStyle() {
+        const STYLE_ID = '__scribd_jsonp_render_style__';
+        if (document.getElementById(STYLE_ID)) return;
+
+        const style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = `
+            .newpage{position:relative;overflow:hidden;background:#fff;}
+            .newpage .text_layer,
+            .newpage .image_layer{position:absolute;left:0;top:0;width:100%;height:100%;}
+            .newpage .ie_fix{position:relative;width:100%;height:100%;}
+            .newpage .a{position:absolute;display:block;white-space:pre;}
+            .newpage .g{position:relative;display:inline-block;}
+            .newpage .absimg{position:absolute;display:block;}
+        `;
+        document.head.appendChild(style);
+    }
+
+    // ── Helper: Crear contenedor para una página ────────────────────────
     function createPageContainer(html, width, height) {
         const el = document.createElement('div');
         el.style.cssText = [
             'position: fixed',
-            'left: -99999px',
+            'left: 0',
             'top: 0',
+            'opacity: 0',
+            'pointer-events: none',
             `width: ${width}px`,
             `height: ${height}px`,
             'overflow: hidden',
             'background: #ffffff',
-            'z-index: -9999',
+            'z-index: 0',
         ].join(';');
         el.innerHTML = html;
 
@@ -355,6 +376,8 @@ async function generatePdfFromJsonp(pagesData) {
     // EJECUCIÓN PRINCIPAL
     // ═══════════════════════════════════════════════════════════════════════
     try {
+        ensureJsonpRenderStyle();
+
         // Verificar dependencias
         if (!window.jspdf?.jsPDF) {
             return { success: false, error: 'jsPDF no está disponible en window.jspdf.' };
@@ -405,7 +428,7 @@ async function generatePdfFromJsonp(pagesData) {
             try {
                 // Crear wrapper con todas las páginas apiladas verticalmente
                 const wrapper = document.createElement('div');
-                wrapper.style.cssText = 'position:fixed;left:-99999px;top:0;background:#fff;z-index:-9999;';
+                wrapper.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none;background:#fff;z-index:0;';
 
                 for (const page of validPages) {
                     const dims = extractDimensions(page.html, page.origWidth, page.origHeight);
@@ -462,6 +485,8 @@ async function generatePdfFromJsonp(pagesData) {
                             backgroundColor: '#ffffff',
                             logging: false,
                             width: firstDims.w,
+                            scrollX: 0,
+                            scrollY: 0,
                         },
                     });
                 });
@@ -536,6 +561,8 @@ async function generatePdfFromJsonp(pagesData) {
                     allowTaint: true,
                     backgroundColor: '#ffffff',
                     logging: false,
+                    scrollX: 0,
+                    scrollY: 0,
                 });
 
                 const imgData = canvas.toDataURL('image/jpeg', 0.92);
