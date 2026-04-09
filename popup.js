@@ -565,11 +565,21 @@ async function generatePdfFromJsonp(pagesData) {
                     scrollY: 0,
                 });
 
-                const imgData = canvas.toDataURL('image/jpeg', 0.92);
-                fallbackPdf.addImage(imgData, 'JPEG', 0, 0, dims.w, dims.h);
-                renderedCount++;
+                if (!isCanvasMostlyBlank(canvas)) {
+                    const imgData = canvas.toDataURL('image/jpeg', 0.92);
+                    fallbackPdf.addImage(imgData, 'JPEG', 0, 0, dims.w, dims.h);
+                    renderedCount++;
+                } else {
+                    console.warn(`[ScribdPDF] Página ${page.pageNum} renderizada en blanco por canvas; usando texto vectorial.`);
+                    if (renderTextLayerToPdf(fallbackPdf, page.html, dims)) {
+                        renderedCount++;
+                    }
+                }
             } catch (renderErr) {
                 console.error(`[ScribdPDF] Fallback falló para página ${page.pageNum}:`, renderErr.message);
+                if (renderTextLayerToPdf(fallbackPdf, page.html, dims)) {
+                    renderedCount++;
+                }
             }
 
             container.remove();
