@@ -2,11 +2,11 @@ import { normalizeFormats, parseScribdUrl, readLinksFromText } from '../lib/url.
 
 const FORMAT_NAMES = { pdf: 'PDF', docx: 'Word', txt: 'Texto' };
 const ICONS = {
-  cancel: 'M5 5l10 10M15 5L5 15',
-  retry: 'M4.5 10a5.5 5.5 0 1 0 1.7-4M4 3.5v3h3',
+  cancel: 'M6 6l8 8M14 6l-8 8',
+  retry: 'M16 10a6 6 0 1 1-1.76-4.24M16 4v4h-4',
   folder:
-    'M3 6.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.8h6.5A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z',
-  remove: 'M5 5l10 10M15 5L5 15',
+    'M3.5 6.5A1.5 1.5 0 0 1 5 5h3l1.5 1.8h5.5A1.5 1.5 0 0 1 17 8.3v6.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z',
+  remove: 'M4 6h12M8 6V4h4v2m-6.5 0 .7 10h7.6l.7-10M8.5 9v4.5M11.5 9v4.5',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -76,6 +76,7 @@ function iconButton(kind, label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'icon-button';
+  button.dataset.kind = kind;
   button.title = label;
   button.setAttribute('aria-label', label);
 

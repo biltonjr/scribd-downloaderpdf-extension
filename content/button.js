@@ -12,31 +12,71 @@
 
   root.innerHTML = `
     <style>
-      :host { all: initial; }
+      :host {
+        all: initial;
+        --cobalt: #3157e8;
+        --cobalt-strong: #2445c7;
+        --on-cobalt: #ffffff;
+        --coral: #ff6a4d;
+        --mint: #1f9d6b;
+        --danger: #e5484d;
+        --ink: #101828;
+        --paper: #ffffff;
+        --line: #d9e1ec;
+      }
+
       .wrap {
         display: flex;
-        align-items: center;
-        gap: 0;
-        font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-        border-radius: 4px;
+        align-items: stretch;
+        overflow: hidden;
+        border-radius: 999px;
+        box-shadow: 0 12px 28px rgba(16, 24, 40, 0.22);
+        font: 13.5px/1.2 "Segoe UI Variable", "Avenir Next", "Segoe UI", system-ui,
+          -apple-system, Roboto, sans-serif;
       }
-      button { font: inherit; cursor: pointer; border: 0; }
+
+      button {
+        border: 0;
+        font: inherit;
+        cursor: pointer;
+      }
+
       .main {
         display: flex;
         align-items: center;
         gap: 8px;
-        max-width: 320px;
+        max-width: 330px;
         padding: 10px 14px;
-        border-radius: 4px 0 0 4px;
-        border: 1px solid #141414;
-        background: #141414;
-        color: #fbf8f1;
-        font-weight: 600;
+        background: var(--cobalt);
+        color: var(--on-cobalt);
+        font-weight: 650;
+        transition: background 0.15s ease, color 0.15s ease;
       }
-      .main:hover { background: #2c2c2b; }
-      .main:focus-visible, .close:focus-visible { outline: 2px solid #141414; outline-offset: 2px; }
-      .main.done, .main.error { background: #fbf8f1; color: #141414; }
+
+      .main:hover {
+        background: var(--cobalt-strong);
+      }
+
+      .main:focus-visible,
+      .close:focus-visible {
+        outline: 2px solid var(--coral);
+        outline-offset: 2px;
+      }
+
+      .main.done,
+      .main.error {
+        background: var(--paper);
+        color: var(--ink);
+      }
+
+      .main.done {
+        color: var(--mint);
+      }
+
+      .main.error {
+        color: var(--danger);
+      }
+
       .main svg {
         flex: none;
         width: 17px;
@@ -44,30 +84,53 @@
         fill: none;
         stroke: currentColor;
         stroke-width: 1.8;
-        stroke-linecap: square;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
-      .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       .close {
-        align-self: stretch;
         display: grid;
         place-items: center;
-        width: 30px;
-        border-radius: 0 4px 4px 0;
-        border: 1px solid #141414;
-        border-left: 0;
-        background: #f3eee3;
-        color: #4a4a48;
-        font-size: 16px;
+        width: 34px;
+        border-left: 1px solid var(--line);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 17px;
         line-height: 1;
+        transition: background 0.15s ease, color 0.15s ease;
       }
-      .close:hover { background: #e2dccf; color: #141414; }
+
+      .close:hover {
+        background: #f4f7fb;
+        color: var(--cobalt);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .main,
+        .close {
+          transition: none;
+        }
+      }
     </style>
+
     <div class="wrap">
       <button class="main" type="button" title="Guardar este documento con Scribd Downloader PDF">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3.5v10.5" />
+          <path d="m8 10.5 4 4 4-4" />
+          <path d="M5 20h14" />
+        </svg>
         <span class="label" role="status">Descargar</span>
       </button>
-      <button class="close" type="button" aria-label="Ocultar botón de descarga" title="Ocultar">&times;</button>
+      <button class="close" type="button" aria-label="Ocultar botón de descarga" title="Ocultar">
+        &times;
+      </button>
     </div>
   `;
 
