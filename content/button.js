@@ -14,23 +14,25 @@
     <style>
       :host {
         all: initial;
-        --cobalt: #3157e8;
-        --cobalt-strong: #2445c7;
-        --on-cobalt: #ffffff;
-        --coral: #ff6a4d;
-        --mint: #1f9d6b;
-        --danger: #e5484d;
-        --ink: #101828;
-        --paper: #ffffff;
-        --line: #d9e1ec;
+        --paper: #fffdf7;
+        --ink: #111111;
+        --highlight: #f4e45b;
+        --highlight-strong: #e8d63e;
+        --green: #15803d;
+        --green-soft: #e7f5ec;
+        --red: #d92d20;
+        --red-soft: #fdecea;
+        --line: #d8d6ce;
       }
 
       .wrap {
         display: flex;
         align-items: stretch;
         overflow: hidden;
-        border-radius: 999px;
-        box-shadow: 0 12px 28px rgba(16, 24, 40, 0.22);
+        border: 2px solid var(--ink);
+        border-radius: 10px;
+        background: var(--highlight);
+        box-shadow: 3px 3px 0 var(--ink);
         font: 13.5px/1.2 "Segoe UI Variable", "Avenir Next", "Segoe UI", system-ui,
           -apple-system, Roboto, sans-serif;
       }
@@ -47,34 +49,31 @@
         gap: 8px;
         max-width: 330px;
         padding: 10px 14px;
-        background: var(--cobalt);
-        color: var(--on-cobalt);
-        font-weight: 650;
+        background: transparent;
+        color: var(--ink);
+        font-weight: 800;
+        letter-spacing: -0.01em;
         transition: background 0.15s ease, color 0.15s ease;
       }
 
       .main:hover {
-        background: var(--cobalt-strong);
+        background: var(--highlight-strong);
       }
 
       .main:focus-visible,
       .close:focus-visible {
-        outline: 2px solid var(--coral);
-        outline-offset: 2px;
-      }
-
-      .main.done,
-      .main.error {
-        background: var(--paper);
-        color: var(--ink);
+        outline: 2px solid var(--ink);
+        outline-offset: -3px;
       }
 
       .main.done {
-        color: var(--mint);
+        background: var(--green-soft);
+        color: var(--green);
       }
 
       .main.error {
-        color: var(--danger);
+        background: var(--red-soft);
+        color: var(--red);
       }
 
       .main svg {
@@ -83,7 +82,7 @@
         height: 17px;
         fill: none;
         stroke: currentColor;
-        stroke-width: 1.8;
+        stroke-width: 1.9;
         stroke-linecap: round;
         stroke-linejoin: round;
       }
@@ -98,17 +97,16 @@
         display: grid;
         place-items: center;
         width: 34px;
-        border-left: 1px solid var(--line);
+        border-left: 1px solid var(--ink);
         background: var(--paper);
         color: var(--ink);
         font-size: 17px;
         line-height: 1;
-        transition: background 0.15s ease, color 0.15s ease;
+        transition: background 0.15s ease;
       }
 
       .close:hover {
-        background: #f4f7fb;
-        color: var(--cobalt);
+        background: var(--highlight);
       }
 
       @media (prefers-reduced-motion: reduce) {

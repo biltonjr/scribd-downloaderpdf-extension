@@ -16,7 +16,7 @@ Extensión de Chrome para descargar documentos de Scribd como PDF.
 - Mensajes de error claros: Cloudflare, documento borrado, contraseña incorrecta, documento privado o login.
 - Sin login ni servidor: usa la sesión de tu propio navegador.
 - Botón flotante en páginas de Scribd y popup para pegar varios enlaces.
-- Interfaz clara, con tema oscuro automático y botones con iconos.
+- Interfaz clara con estética de fotocopia, iconos y sellos de estado.
 
 ## Cómo usarla
 

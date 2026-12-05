@@ -99,7 +99,7 @@ function statusText(job) {
 
   switch (job.status) {
     case 'queued':
-      return `En espera · ${formats}`;
+      return `En espera: ${formats}`;
     case 'running':
       if (job.total && job.step === 'Imprimiendo páginas') {
         return `Página ${job.page} de ${job.total}`;
@@ -107,7 +107,7 @@ function statusText(job) {
       return `${job.step || 'Iniciando'}…`;
     case 'done': {
       const pages = `${job.total} página${job.total === 1 ? '' : 's'}`;
-      return `Guardado · ${pages} · ${formats}`;
+      return `Guardado: ${pages}, ${formats}`;
     }
     case 'cancelled':
       return 'Cancelada';
