@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { classifyLoadFailure } from '../lib/diagnostics.js';
+import { classifyLoadFailure, describeLoadFailure } from '../lib/diagnostics.js';
 
 test('explains why a document did not load', () => {
   const cases = [
@@ -25,4 +25,14 @@ test('explains why a document did not load', () => {
     assert.equal(reason.code, code, `${title} / ${body}`);
     assert.ok(reason.message.length > 20);
   }
+});
+
+test('failure details redact secret_password', () => {
+  const text = describeLoadFailure(
+    'Scribd',
+    '',
+    'https://www.scribd.com/embeds/1/content?secret_password=AbC123'
+  );
+  assert.match(text, /secret_password=REDACTED/);
+  assert.doesNotMatch(text, /AbC123/);
 });
