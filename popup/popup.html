@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scribd Downloader PDF</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <span class="logo" aria-hidden="true">SD</span>
+      <h1>Scribd Downloader PDF</h1>
+    </header>
+
+    <main>
+      <!-- Shown when the current tab is a Scribd document. -->
+      <section class="card current" id="current" hidden>
+        <p class="eyebrow">Esta página</p>
+        <p class="doc-title" id="current-title"></p>
+      </section>
+
+      <section class="card" id="links-card">
+        <label class="eyebrow" for="links">Enlaces de Scribd</label>
+        <textarea
+          id="links"
+          rows="3"
+          spellcheck="false"
+          placeholder="Pega uno o varios enlaces de Scribd, uno por línea"
+        ></textarea>
+      </section>
+
+      <button class="link-button" id="toggle-links" type="button" hidden>
+        Descargar otros enlaces
+      </button>
+
+      <fieldset class="formats">
+        <legend class="eyebrow">Guardar como</legend>
+        <label class="chip">
+          <input type="checkbox" name="format" value="pdf" checked />
+          <span><b>PDF</b><small>Copia exacta</small></span>
+        </label>
+      </fieldset>
+
+      <button class="primary" id="download" type="button">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" />
+        </svg>
+        <span id="download-label">Descargar</span>
+      </button>
+      <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+
+      <section class="queue" id="queue" hidden>
+        <div class="queue-head">
+          <h2>Descargas</h2>
+          <button class="link-button" id="clear" type="button" hidden>Limpiar terminadas</button>
+        </div>
+        <ul id="jobs"></ul>
+      </section>
+    </main>
+
+    <footer>
+      Chrome mostrará una barra de “empezó a depurar este navegador”. Es el aviso normal de la impresión
+      nativa a PDF y desaparece al terminar la descarga.
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

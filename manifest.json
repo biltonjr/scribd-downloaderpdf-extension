@@ -1,33 +1,37 @@
 {
-    "manifest_version": 3,
-    "name": "Scribd Downloader PDF",
-    "version": "3.0",
-    "description": "Descarga documentos PDF de Scribd extrayendo HTML via JSONP.",
-    "action": {
-        "default_popup": "popup.html"
-    },
-    "background": {
-        "service_worker": "background.js"
-    },
-    "permissions": [
-        "activeTab",
-        "scripting",
-        "tabs"
-    ],
-    "host_permissions": [
-        "<all_urls>"
-    ],
-    "content_scripts": [
-        {
-            "matches": ["<all_urls>"],
-            "js": ["content-bridge.js"],
-            "run_at": "document_idle"
-        }
-    ],
-    "web_accessible_resources": [
-        {
-            "resources": ["jspdf.umd.min.js", "html2canvas.min.js"],
-            "matches": ["<all_urls>"]
-        }
-    ]
+  "manifest_version": 3,
+  "name": "Scribd Downloader PDF",
+  "version": "4.0.0",
+  "description": "Descarga documentos de Scribd como PDF usando la impresión nativa de Chrome. Sin login, con cola y descargas en segundo plano.",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_title": "Scribd Downloader PDF",
+    "default_popup": "popup/popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "debugger",
+    "downloads",
+    "offscreen",
+    "scripting",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.scribd.com/*",
+    "*://*.scribdassets.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.scribd.com/document/*",
+        "*://*.scribd.com/doc/*"
+      ],
+      "js": ["content/button.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }
