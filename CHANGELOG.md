@@ -24,6 +24,6 @@ Primer release público de **Scribd Downloader PDF**.
 
 ### Limitaciones
 
-- Por ahora solo genera PDF. Word y texto quedan para una próxima versión.
+- Actualmente solo genera PDF.
 - La barra de “empezó a depurar este navegador” que muestra Chrome es normal.
 - Los documentos muy grandes pueden consumir bastante memoria al unir el PDF final.

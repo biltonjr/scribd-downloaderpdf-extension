@@ -45,4 +45,4 @@ Los archivos se guardan en tu carpeta **Descargas**.
 
 ## Nota
 
-Por ahora solo genera PDF. Word y texto quedan para una próxima versión.
+Actualmente solo genera PDF.
