@@ -16,6 +16,8 @@ test('manifest points to real files', () => {
     manifest.background.service_worker,
     manifest.action.default_popup,
     ...manifest.content_scripts.flatMap((script) => script.js),
+    ...Object.values(manifest.icons),
+    ...Object.values(manifest.action.default_icon),
     'offscreen.html',
     'offscreen.js',
     'lib/store.js',
