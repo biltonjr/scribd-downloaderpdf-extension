@@ -12,6 +12,7 @@
 //   SCRIBD_E2E_LARGE=1             also test a 300+ page document
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -27,6 +28,9 @@ const profile = mkdtempSync(join(tmpdir(), 'scribd-e2e-'));
 const outDir = join(here, 'out');
 
 const SMALL = ['https://www.scribd.com/document/523403201/Resume-Template'];
+const TEXT_LAYER = [
+  'https://es.scribd.com/document/983742694/EF4e-Preint-Filetest-01A-AK-Mod',
+];
 const LARGE = [
   'https://www.scribd.com/document/903361807/WorkdaySimpleIntegrations-EIB-31v2',
 ];
@@ -35,9 +39,23 @@ const urls = process.env.SCRIBD_E2E_URL
   ? [process.env.SCRIBD_E2E_URL]
   : process.env.SCRIBD_E2E_LARGE === '1'
     ? LARGE
-    : SMALL;
+    : process.env.SCRIBD_E2E_TEXT_LAYER === '1'
+      ? TEXT_LAYER
+      : SMALL;
 
 mkdirSync(outDir, { recursive: true });
+
+function searchableText(file) {
+  try {
+    return execFileSync('pdftotext', ['-layout', file, '-'], {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
 const context = await chromium.launchPersistentContext(profile, {
   headless: true,
@@ -103,6 +121,16 @@ try {
 
     const destination = join(outDir, `${job.name}.pdf`);
     copyFileSync(record.filename, destination);
+
+    const text = searchableText(destination);
+    if (text !== null) {
+      const words = text.trim().split(/\s+/).filter(Boolean).length;
+      assert.ok(words > 20, `${job.name}: expected searchable text, got ${words} words`);
+      console.log(`   text: ${words} words`);
+    } else {
+      console.log('   pdftotext not available; skipped text check');
+    }
+
     console.log(
       `OK ${job.name}: ${pdf.getPageCount()} pages, ${Math.round(bytes.length / 1024)} KB -> ${destination}`
     );
