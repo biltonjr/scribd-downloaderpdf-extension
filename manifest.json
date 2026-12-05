@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Scribd Downloader PDF",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "Descarga documentos de Scribd como PDF usando la impresión nativa de Chrome. Sin login, con cola y descargas en segundo plano.",
   "minimum_chrome_version": "120",
   "icons": {
