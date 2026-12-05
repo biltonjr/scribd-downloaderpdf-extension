@@ -22,6 +22,7 @@ const els = {
   queue: $('queue'),
   jobs: $('jobs'),
   clear: $('clear'),
+  version: $('version'),
   formats: [...document.querySelectorAll('input[name="format"]')],
 };
 
@@ -219,6 +220,8 @@ async function init() {
     send({ type: 'get-jobs' }),
     chrome.tabs.query({ active: true, currentWindow: true }),
   ]);
+
+  els.version.textContent = `v${chrome.runtime.getManifest().version}`;
 
   const saved = normalizeFormats(formats);
   for (const input of els.formats) {
